@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Modern Minesweeper</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Pretendard:wght@400;600;800&display=swap');
+        
+        body {
+            font-family: 'Pretendard', sans-serif;
+            background: #f0f2f5;
+            user-select: none;
+        }
+
+        .cell {
+            width: 30px;
+            height: 30px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 800;
+            cursor: pointer;
+            transition: all 0.1s ease;
+        }
+
+        .cell.unrevealed {
+            background: #e2e8f0;
+            border: 2px solid #fff;
+            box-shadow: inset -2px -2px 0px #cbd5e1;
+        }
+
+        .cell.unrevealed:hover {
+            background: #cbd5e1;
+        }
+
+        .cell.revealed {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+        }
+
+        .cell.mine {
+            background-color: #fecaca;
+        }
+
+        .digit-1 { color: #3b82f6; }
+        .digit-2 { color: #10b981; }
+        .digit-3 { color: #ef4444; }
+        .digit-4 { color: #6366f1; }
+        .digit-5 { color: #b91c1c; }
+        .digit-6 { color: #0d9488; }
+        .digit-7 { color: #000000; }
+        .digit-8 { color: #64748b; }
+
+        /* Custom Scrollbar */
+        .game-board-container::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        .game-board-container::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+        .game-board-container::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+
+        /* Modal simple style */
+        #status-modal {
+            display: none;
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 50;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4">
+
+    <div class="bg-white shadow-2xl rounded-3xl p-6 w-full max-w-2xl border border-slate-200">
+        <!-- Header Section -->
+        <div class="flex flex-col md:flex-row justify-between items-center mb-6 gap-4">
+            <div>
+                <h1 class="text-2xl font-black text-slate-800 tracking-tight">지뢰찾기 <span class="text-blue-500">Minesweeper</span></h1>
+                <p class="text-sm text-slate-500">안전한 곳을 모두 찾아내세요!</p>
+            </div>
+            
+            <div class="flex gap-2">
+                <select id="difficulty" class="bg-slate-100 border-none rounded-xl px-3 py-2 text-sm font-semibold text-slate-700 outline-none focus:ring-2 focus:ring-blue-400">
+                    <option value="easy">초급 (9x9, 10)</option>
+                    <option value="medium" selected>중급 (16x16, 40)</option>
+                    <option value="hard">고급 (30x16, 99)</option>
+                </select>
+                <button id="reset-btn" class="bg-blue-500 hover:bg-blue-600 text-white font-bold py-2 px-4 rounded-xl shadow-lg transition-transform active:scale-95">
+                    새 게임 😊
+                </button>
+            </div>
+        </div>
+
+        <!-- Info Bar -->
+        <div class="flex justify-around bg-slate-50 rounded-2xl py-3 mb-6 border border-slate-100">
+            <div class="text-center">
+                <p class="text-xs text-slate-400 uppercase font-bold">지뢰 남음</p>
+                <p id="mine-count" class="text-xl font-black text-slate-700">040</p>
+            </div>
+            <div class="w-px bg-slate-200"></div>
+            <div class="text-center">
+                <p class="text-xs text-slate-400 uppercase font-bold">시간</p>
+                <p id="timer" class="text-xl font-black text-slate-700">000</p>
+            </div>
+            <div class="w-px bg-slate-200"></div>
+            <div class="text-center">
+                <button id="flag-mode-toggle" class="flex flex-col items-center group">
+                    <p class="text-xs text-slate-400 uppercase font-bold">깃발 모드</p>
+                    <div id="flag-status" class="text-xl font-black text-slate-300 group-hover:text-blue-400 transition-colors">OFF 🚩</div>
+                </button>
+            </div>
+        </div>
+
+        <!-- Game Board -->
+        <div class="game-board-container overflow-auto bg-slate-200 p-2 rounded-xl flex justify-center">
+            <div id="board" class="grid gap-px bg-slate-300 border-2 border-slate-300"></div>
+        </div>
+
+        <div class="mt-4 text-center">
+            <p class="text-xs text-slate-400 italic">모바일: 깃발 모드를 켜거나 길게 눌러 깃발을 꽂으세요. PC: 우클릭으로 깃발을 꽂을 수 있습니다.</p>
+        </div>
+    </div>
+
+    <!-- Message Overlay -->
+    <div id="status-modal" class="bg-white p-8 rounded-3xl shadow-2xl text-center border-4 border-slate-100 min-w-[280px]">
+        <div id="modal-icon" class="text-6xl mb-4">😎</div>
+        <h2 id="modal-title" class="text-2xl font-black mb-2">승리했습니다!</h2>
+        <p id="modal-desc" class="text-slate-500 mb-6">대단한 실력이시네요!</p>
+        <button onclick="closeModalAndRestart()" class="bg-slate-800 text-white px-6 py-3 rounded-2xl font-bold hover:bg-slate-700 transition-colors w-full">다시 도전</button>
+    </div>
+    <div id="overlay" class="fixed inset-0 bg-black/20 backdrop-blur-sm hidden z-40"></div>
+
+    <script>
+        const CONFIG = {
+            easy: { rows: 9, cols: 9, mines: 10 },
+            medium: { rows: 16, cols: 16, mines: 40 },
+            hard: { rows: 16, cols: 30, mines: 99 }
+        };
+
+        let board = [];
+        let rows, cols, minesCount;
+        let revealedCount = 0;
+        let flagsCount = 0;
+        let timer = 0;
+        let timerInterval = null;
+        let gameOver = false;
+        let isFlagMode = false;
+        let firstClick = true;
+
+        const boardElement = document.getElementById('board');
+        const mineCountDisplay = document.getElementById('mine-count');
+        const timerDisplay = document.getElementById('timer');
+        const difficultySelect = document.getElementById('difficulty');
+        const resetBtn = document.getElementById('reset-btn');
+        const flagModeToggle = document.getElementById('flag-mode-toggle');
+        const flagStatus = document.getElementById('flag-status');
+        const statusModal = document.getElementById('status-modal');
+        const overlay = document.getElementById('overlay');
+
+        // Initialize Game
+        function initGame() {
+            const level = difficultySelect.value;
+            rows = CONFIG[level].rows;
+            cols = CONFIG[level].cols;
+            minesCount = CONFIG[level].mines;
+            
+            gameOver = false;
+            firstClick = true;
+            revealedCount = 0;
+            flagsCount = 0;
+            timer = 0;
+            clearInterval(timerInterval);
+            timerInterval = null;
+            
+            updateDisplays();
+            resetBtn.innerText = '새 게임 😊';
+            
+            // Build logical board
+            board = Array.from({ length: rows }, () => 
+                Array.from({ length: cols }, () => ({
+                    isMine: false,
+                    isRevealed: false,
+                    isFlagged: false,
+                    neighborMines: 0
+                }))
+            );
+
+            renderBoard();
+        }
+
+        function renderBoard() {
+            boardElement.innerHTML = '';
+            boardElement.style.gridTemplateColumns = `repeat(${cols}, 30px)`;
+
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    const cellDiv = document.createElement('div');
+                    cellDiv.classList.add('cell', 'unrevealed');
+                    cellDiv.dataset.row = r;
+                    cellDiv.dataset.col = c;
+                    
+                    cellDiv.addEventListener('click', () => handleCellClick(r, c));
+                    cellDiv.addEventListener('contextmenu', (e) => {
+                        e.preventDefault();
+                        toggleFlag(r, c);
+                    });
+
+                    boardElement.appendChild(cellDiv);
+                }
+            }
+        }
+
+        function placeMines(exR, exC) {
+            let minesPlaced = 0;
+            while (minesPlaced < minesCount) {
+                let r = Math.floor(Math.random() * rows);
+                let c = Math.floor(Math.random() * cols);
+
+                // Don't place mine on the first clicked cell or already placed mine
+                if (!board[r][c].isMine && (r !== exR || c !== exC)) {
+                    board[r][c].isMine = true;
+                    minesPlaced++;
+                }
+            }
+
+            // Calculate neighbors
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    if (!board[r][c].isMine) {
+                        board[r][c].neighborMines = getNeighbors(r, c).filter(cell => cell.isMine).length;
+                    }
+                }
+            }
+        }
+
+        function getNeighbors(r, c) {
+            const neighbors = [];
+            for (let dr = -1; dr <= 1; dr++) {
+                for (let dc = -1; dc <= 1; dc++) {
+                    if (dr === 0 && dc === 0) continue;
+                    const nr = r + dr;
+                    const nc = c + dc;
+                    if (nr >= 0 && nr < rows && nc >= 0 && nc < cols) {
+                        neighbors.push({ ...board[nr][nc], r: nr, c: nc });
+                    }
+                }
+            }
+            return neighbors;
+        }
+
+        function handleCellClick(r, c) {
+            if (gameOver || board[r][c].isRevealed) return;
+
+            if (isFlagMode) {
+                toggleFlag(r, c);
+                return;
+            }
+
+            if (board[r][c].isFlagged) return;
+
+            if (firstClick) {
+                firstClick = false;
+                placeMines(r, c);
+                startTimer();
+            }
+
+            if (board[r][c].isMine) {
+                endGame(false, r, c);
+                return;
+            }
+
+            revealCell(r, c);
+
+            if (revealedCount === rows * cols - minesCount) {
+                endGame(true);
+            }
+        }
+
+        function revealCell(r, c) {
+            const cell = board[r][c];
+            if (cell.isRevealed || cell.isFlagged) return;
+
+            cell.isRevealed = true;
+            revealedCount++;
+            
+            const cellDiv = getCellDiv(r, c);
+            cellDiv.classList.remove('unrevealed');
+            cellDiv.classList.add('revealed');
+
+            if (cell.neighborMines > 0) {
+                cellDiv.innerText = cell.neighborMines;
+                cellDiv.classList.add(`digit-${cell.neighborMines}`);
+            } else {
+                // Flood fill for 0 neighbors
+                getNeighbors(r, c).forEach(n => revealCell(n.r, n.c));
+            }
+        }
+
+        function toggleFlag(r, c) {
+            if (gameOver || board[r][c].isRevealed) return;
+
+            const cell = board[r][c];
+            const cellDiv = getCellDiv(r, c);
+
+            cell.isFlagged = !cell.isFlagged;
+            if (cell.isFlagged) {
+                flagsCount++;
+                cellDiv.innerHTML = '🚩';
+            } else {
+                flagsCount--;
+                cellDiv.innerHTML = '';
+            }
+            updateDisplays();
+        }
+
+        function startTimer() {
+            if (timerInterval) return;
+            timerInterval = setInterval(() => {
+                timer++;
+                updateDisplays();
+                if (timer >= 999) clearInterval(timerInterval);
+            }, 1000);
+        }
+
+        function updateDisplays() {
+            mineCountDisplay.innerText = String(Math.max(0, minesCount - flagsCount)).padStart(3, '0');
+            timerDisplay.innerText = String(timer).padStart(3, '0');
+        }
+
+        function getCellDiv(r, c) {
+            return boardElement.children[r * cols + c];
+        }
+
+        function endGame(isWin, bombR = -1, bombC = -1) {
+            gameOver = true;
+            clearInterval(timerInterval);
+
+            if (isWin) {
+                resetBtn.innerText = '승리 😎';
+                showModal('😎', '승리했습니다!', `기록: ${timer}초! 정말 대단한 실력이네요.`);
+            } else {
+                resetBtn.innerText = '폭발 😵';
+                // Show all mines
+                for (let r = 0; r < rows; r++) {
+                    for (let c = 0; c < cols; c++) {
+                        if (board[r][c].isMine) {
+                            const cellDiv = getCellDiv(r, c);
+                            cellDiv.innerHTML = '💣';
+                            cellDiv.classList.remove('unrevealed');
+                            cellDiv.classList.add('revealed', 'mine');
+                            if (r === bombR && c === bombC) {
+                                cellDiv.style.backgroundColor = '#ef4444';
+                            }
+                        }
+                    }
+                }
+                showModal('😵', '게임 오버!', '지뢰를 밟고 말았어요. 다시 시도해보세요!');
+            }
+        }
+
+        function showModal(icon, title, desc) {
+            document.getElementById('modal-icon').innerText = icon;
+            document.getElementById('modal-title').innerText = title;
+            document.getElementById('modal-desc').innerText = desc;
+            statusModal.style.display = 'block';
+            overlay.classList.remove('hidden');
+        }
+
+        function closeModalAndRestart() {
+            statusModal.style.display = 'none';
+            overlay.classList.add('hidden');
+            initGame();
+        }
+
+        // Event Listeners
+        difficultySelect.addEventListener('change', initGame);
+        resetBtn.addEventListener('click', initGame);
+        
+        flagModeToggle.addEventListener('click', () => {
+            isFlagMode = !isFlagMode;
+            flagStatus.innerText = isFlagMode ? 'ON 🚩' : 'OFF 🚩';
+            flagStatus.className = isFlagMode ? 'text-xl font-black text-blue-500' : 'text-xl font-black text-slate-300';
+        });
+
+        // Start initial game
+        window.onload = initGame;
+    </script>
+</body>
+</html>
